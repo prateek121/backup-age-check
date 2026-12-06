@@ -1,5 +1,23 @@
 # Backup Age Check
 
+Check a backup inventory for overdue systems. Status 1 means at least one system exceeds the age limit.
+
+## Use in CI or automation
+
+From the repository root, run the bundled example:
+
+```sh
+python3 tool.py examples/backups.csv --max-days 2 --as-of 2025-02-04
+```
+
+Expected result:
+
+```text
+{"stale": [{"system": "accounts", "age_days": 3}]}
+```
+
+## Usage details
+
 Review the age of the latest successful backup for each system in an exported inventory. The tool runs offline using Python 3.8+ and its standard library.
 
 ## Try it
