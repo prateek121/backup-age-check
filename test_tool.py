@@ -14,6 +14,8 @@ class CommandTests(unittest.TestCase):
                 path = Path(temp) / str(index)
                 path.write_text(content, encoding="utf-8")
                 paths.append(str(path))
+            if len(paths) == 2:
+                paths.insert(1, "--expected")
             return subprocess.run([sys.executable, str(Path(__file__).with_name("tool.py")),
                                    *paths, *self.flags], capture_output=True, text=True, timeout=10)
 
@@ -36,6 +38,25 @@ class CommandTests(unittest.TestCase):
         result = self.result(1, self.header + "z,2024-02-27\na,2024-02-26\n")
         self.assertEqual(result["stale"], [{"system": "a", "age_days": 4},
                                            {"system": "z", "age_days": 3}])
+
+    def test_fresh_export_omits_systems(self):
+        export = self.header + "db,2024-02-29\n"
+        self.assertEqual(self.result(0, export), {"stale": []})
+        report = self.result(1, export, "system\ndb\nweb\napi\n")
+        self.assertEqual(report, {"stale": [], "missing": ["api", "web"]})
+
+    def test_expected_is_a_minimum(self):
+        export = self.header + "db,2024-02-29\nother,2024-03-01\n"
+        self.assertEqual(self.result(0, export, "system,owner\n db ,ops\n"),
+                         {"stale": [], "missing": []})
+        report = self.result(1, export + "old,2024-02-26\n", "system\nDB\n")
+        self.assertEqual(report, {"stale": [{"system": "old", "age_days": 4}],
+                                  "missing": ["DB"]})
+
+    def test_invalid_expected(self):
+        for roster in ("system\n", "name\ndb", "system\ndb\n db ", "system\n  ", "system\na,b"):
+            with self.subTest(roster=roster):
+                self.result(2, self.header + "db,2024-02-29\n", roster)
 
     def test_invalid_inventory(self):
         for rows in ("", "a,2024-03-02", "a,2024-02-30", "a,", "a,2024-02-28\na,2024-02-29"):

@@ -46,7 +46,18 @@ def run(args):
             stale.append({"system": system, "age_days": age})
     if not seen:
         raise ValueError("backup inventory is empty")
-    return {"stale": sorted(stale, key=lambda item: item["system"])}
+    report = {"stale": sorted(stale, key=lambda item: item["system"])}
+    if args.expected is not None:
+        expected = set()
+        for row in rows(args.expected, {"system"}):
+            system = row["system"]
+            if system in expected:
+                raise ValueError(f"duplicate expected system: {system}")
+            expected.add(system)
+        if not expected:
+            raise ValueError("expected inventory is empty")
+        report["missing"] = sorted(expected - seen)
+    return report
 
 
 def main():
@@ -54,6 +65,8 @@ def main():
     parser.add_argument("input")
     parser.add_argument("--max-days", type=int, required=True)
     parser.add_argument("--as-of", metavar="YYYY-MM-DD")
+    parser.add_argument("--expected", metavar="CSV",
+                        help="also report systems absent from the backup export")
     args = parser.parse_args()
     try:
         result = run(args)
