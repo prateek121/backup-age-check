@@ -44,4 +44,16 @@ Both exported backups meet the age limit. The command still exits 1 and reports 
 
 Matching trims surrounding whitespace and preserves case. Empty lists and duplicate identifiers are errors. Extra systems in the export still receive age checks. Without `--expected`, the report contains only `stale`. Restore tests are still needed to verify recoverability.
 
+## Renamed or replaced systems
+
+Use a shared identifier when names can change or be reused. In this example, a replacement payroll VM inherited its predecessor’s name and the orders VM was renamed.
+
+```sh
+python3 tool.py examples/history.csv --expected examples/assets.csv --max-days 1 --as-of 2025-02-04 --id-column asset_id
+```
+
+Matching by name flags `orders` and overlooks the replacement. Matching by asset ID reports only `vm-201` as missing. The backup for `vm-302` still matches after the rename.
+
+The selected column replaces `system` in both input files. Its values appear in `missing` and in the existing `system` field of stale records. Choose IDs that are unique across the inventory, persist through renames and change on replacement. Check ID mappings after migrations.
+
 Run the regression suite with `python3 -m unittest -v`.

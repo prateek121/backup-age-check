@@ -58,6 +58,24 @@ class CommandTests(unittest.TestCase):
             with self.subTest(roster=roster):
                 self.result(2, self.header + "db,2024-02-29\n", roster)
 
+    def test_reused_name_and_renamed_system(self):
+        export = "system,asset_id,last_success\npayroll,old,2024-03-01\norders-old,b,2024-03-01\n"
+        roster = "system,asset_id\npayroll,new\norders,b\n"
+        self.assertEqual(self.result(1, export, roster)["missing"], ["orders"])
+        self.flags = self.flags + ["--id-column", "asset_id"]
+        self.assertEqual(self.result(1, export, roster), {"stale": [], "missing": ["new"]})
+
+    def test_custom_id_validation_and_output(self):
+        self.flags = self.flags + ["--id-column", "asset_id"]
+        export = "asset_id,last_success\na,2024-02-26\n"
+        self.assertEqual(self.result(1, export)["stale"], [{"system": "a", "age_days": 4}])
+        self.result(2, export, "system\na")
+        self.result(2, self.header + "a,2024-03-01")
+        self.result(2, export + "a,2024-02-29")
+        self.result(2, export, "asset_id\na\na")
+        self.flags = ["--max-days", "2", "--id-column", "last_success"]
+        self.result(2, export)
+
     def test_invalid_inventory(self):
         for rows in ("", "a,2024-03-02", "a,2024-02-30", "a,", "a,2024-02-28\na,2024-02-29"):
             with self.subTest(rows=rows):

@@ -32,10 +32,13 @@ def run(args):
     today = parse_date(args.as_of) if args.as_of is not None else datetime.now(timezone.utc).date()
     if args.max_days < 0:
         raise ValueError("--max-days must be nonnegative")
+    key = args.id_column
+    if not key.strip() or key == "last_success":
+        raise ValueError("choose a nonempty identifier column other than last_success")
     stale = []
     seen = set()
-    for row in rows(args.input, {"system", "last_success"}):
-        system = row["system"]
+    for row in rows(args.input, {key, "last_success"}):
+        system = row[key]
         if system in seen:
             raise ValueError(f"duplicate system: {system}")
         seen.add(system)
@@ -49,8 +52,8 @@ def run(args):
     report = {"stale": sorted(stale, key=lambda item: item["system"])}
     if args.expected is not None:
         expected = set()
-        for row in rows(args.expected, {"system"}):
-            system = row["system"]
+        for row in rows(args.expected, {key}):
+            system = row[key]
             if system in expected:
                 raise ValueError(f"duplicate expected system: {system}")
             expected.add(system)
@@ -67,6 +70,8 @@ def main():
     parser.add_argument("--as-of", metavar="YYYY-MM-DD")
     parser.add_argument("--expected", metavar="CSV",
                         help="also report systems absent from the backup export")
+    parser.add_argument("--id-column", default="system", metavar="NAME",
+                        help="identifier column in both inventories (default: system)")
     args = parser.parse_args()
     try:
         result = run(args)
