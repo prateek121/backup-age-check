@@ -1,0 +1,4 @@
+[
+  {"system":"billing","snapshot_days":2,"restore_days":30},
+  {"system":"docs","snapshot_days":2,"restore_days":7}
+]

@@ -28,6 +28,46 @@ def parse_date(value):
     return date.fromisoformat(value)
 
 
+def drill_findings(path, today, inventory):
+    """Carry forward the drill's policy decisions for the same systems and UTC day."""
+    with open(path, encoding="utf-8") as source:
+        report = json.load(source)
+    if not isinstance(report, dict) or report.get("as_of") != today.isoformat():
+        raise ValueError("drill report must use the same UTC reference date")
+    systems = report.get("systems")
+    if not isinstance(systems, list) or not systems:
+        raise ValueError("expected a nonempty drill report systems array")
+
+    by_system = {}
+    for item in systems:
+        if not isinstance(item, dict):
+            raise ValueError("expected a drill report object for each system")
+        name = item.get("system")
+        if not isinstance(name, str) or name not in inventory or name in by_system:
+            raise ValueError("unknown or duplicate system in drill report")
+        flags = item.get("flags")
+        if not isinstance(flags, list) or any(
+            not isinstance(flag, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", flag)
+            for flag in flags
+        ):
+            raise ValueError("expected drill finding codes")
+        for kind in ("snapshot", "restore"):
+            stamp = item.get(kind + "_at", "")
+            age = item.get(kind + "_age_days", -1)
+            if "missing_" + kind in flags:
+                if stamp is not None or age is not None:
+                    raise ValueError("inconsistent missing evidence in drill report")
+            else:
+                if not isinstance(stamp, str) or type(age) is not int or age < 0:
+                    raise ValueError("incomplete evidence in drill report")
+                when = datetime.fromisoformat(stamp)
+                if when.tzinfo is None or (today - when.astimezone(timezone.utc).date()).days != age:
+                    raise ValueError("inconsistent evidence age in drill report")
+        by_system[name] = flags
+    return [{"system": name, "flags": by_system.get(name, ["missing_drill_record"])}
+            for name in sorted(inventory) if name not in by_system or by_system[name]]
+
+
 def run(args):
     today = parse_date(args.as_of) if args.as_of is not None else datetime.now(timezone.utc).date()
     if args.max_days < 0:
@@ -50,8 +90,8 @@ def run(args):
     if not seen:
         raise ValueError("backup inventory is empty")
     report = {"stale": sorted(stale, key=lambda item: item["system"])}
+    expected = set()
     if args.expected is not None:
-        expected = set()
         for row in rows(args.expected, {key}):
             system = row[key]
             if system in expected:
@@ -60,6 +100,8 @@ def run(args):
         if not expected:
             raise ValueError("expected inventory is empty")
         report["missing"] = sorted(expected - seen)
+    if args.drill_report is not None:
+        report["drill_findings"] = drill_findings(args.drill_report, today, seen | expected)
     return report
 
 
@@ -72,10 +114,12 @@ def main():
                         help="also report systems absent from the backup export")
     parser.add_argument("--id-column", default="system", metavar="NAME",
                         help="identifier column in both inventories (default: system)")
+    parser.add_argument("--drill-report", metavar="JSON",
+                        help="also review restore-drill-report --format json for the same day")
     args = parser.parse_args()
     try:
         result = run(args)
-    except (OSError, ValueError, csv.Error) as error:
+    except (OSError, ValueError, OverflowError, csv.Error) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(result, indent=2))
     return int(any(result.values()))

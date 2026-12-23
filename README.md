@@ -1,6 +1,6 @@
 # Backup Age Check
 
-Check a backup inventory for overdue systems. Status 1 indicates a stale backup or a missing expected system.
+Check a backup inventory for overdue systems. Optionally check expected systems and restore evidence. Exit 1 signals findings that need review.
 
 ## Use in CI or automation
 
@@ -26,7 +26,7 @@ Review the age of the latest successful backup for each system in an exported in
 python3 tool.py examples/backups.csv --max-days 2 --as-of 2025-02-04
 ```
 
-The JSON report lists `accounts` with an age of 3 days. Ages equal to the threshold pass. Exit codes are 0 when every row passes, 1 for stale backups or missing expected systems, and 2 for invalid input or file errors.
+The JSON report lists `accounts` with an age of 3 days. Ages equal to the threshold pass. Exit codes are 0 when every check passes, 1 for stale backups, missing systems or drill findings, and 2 for invalid input or file errors.
 
 ## Input and scope
 
@@ -42,7 +42,34 @@ python3 tool.py examples/backups.csv --max-days 3 --as-of 2025-02-04 --expected 
 
 Both exported backups meet the age limit. The command still exits 1 and reports `{"stale": [], "missing": ["payroll"]}` because the export has no payroll row. Check the export scope and backup history before concluding that no backup exists.
 
-Matching trims surrounding whitespace and preserves case. Empty lists and duplicate identifiers are errors. Extra systems in the export still receive age checks. Without `--expected`, the report contains only `stale`. Restore tests are still needed to verify recoverability.
+Matching trims surrounding whitespace and preserves case. Empty lists and duplicate identifiers are errors. Extra systems in the export still receive age checks. Only `--expected` adds the `missing` field. Restore tests are still needed to verify recoverability.
+
+## Which fresh backups still need a restore drill?
+
+Both synthetic systems had a successful backup yesterday. Only `billing` has a recorded restore check. Run the age check alone, then add the saved [Restore Manifest Check](https://github.com/prateek121/restore-manifest-check) report. Both commands work offline with the files in this checkout.
+
+```sh
+python3 tool.py examples/drill/backups.csv --expected examples/drill/expected.csv --max-days 2 --as-of 2026-04-10
+python3 tool.py examples/drill/backups.csv --expected examples/drill/expected.csv --max-days 2 --as-of 2026-04-10 --drill-report examples/drill/report.json
+```
+
+The first check exits 0. The second exits 1 and names the system to investigate.
+
+```json
+{"stale": [], "missing": [], "drill_findings": [{"system": "docs", "flags": ["missing_restore"]}]}
+```
+
+Use `stale` and `missing` to investigate backup jobs. Use `drill_findings` to review the snapshot and restore flags from the supplied report. An expected or backed-up system absent from that report gets `missing_drill_record`. A missing record means the evidence is incomplete. It cannot tell you whether the restore would succeed.
+
+### Reproduce the drill report
+
+With `restore-manifest-check` installed in a Python 3.9+ virtual environment, regenerate the example with the following command. Exit 1 is expected for the missing check. Exit 2 means the input failed and the output should be discarded.
+
+```sh
+restore-drill-report examples/drill/systems.json examples/drill/snapshots.json examples/drill/billing-check.json --as-of 2026-04-10 --format json
+```
+
+With the repositories checked out side by side, substitute `python3 ../restore-manifest-check/drill_report.py` for `restore-drill-report`. For a real review, use a trusted report from the same UTC reference date. Use the same identifiers in its `system` field and the selected CSV column. Duplicate or out-of-scope drill identifiers and inconsistent evidence ages cause exit 2. The age check carries through the drill tool's policy decisions. It cannot authenticate the report or tie a past check to a particular backup. Keep inventories and results private.
 
 ## Renamed or replaced systems
 
